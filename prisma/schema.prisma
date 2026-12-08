@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  phone        String
+  role         String   // "MEDICA" | "INSTRUMENTADORA"
+  specialty    String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  doctorRequests          AppointmentRequest[] @relation("DoctorRequests")
+  instrumentalistRequests AppointmentRequest[] @relation("InstrumentalistRequests")
+  cancelledRequests       AppointmentRequest[] @relation("CancelledBy")
+  reviews                 Review[]
+  notifications           Notification[]
+
+  @@map("users")
+}
+
+model AppointmentRequest {
+  id                 String    @id @default(cuid())
+  doctorId           String    @map("doctor_id")
+  instrumentalistId  String    @map("instrumentalist_id")
+  location           String
+  startAt            DateTime  @map("start_at")
+  endAt              DateTime  @map("end_at")
+  durationMinutes    Int       @default(120) @map("duration_minutes")
+  priceCents         Int       @map("price_cents")
+  pdfStorageKey      String    @map("pdf_storage_key")
+  pdfOriginalName    String    @map("pdf_original_name")
+  pdfSizeBytes       Int       @map("pdf_size_bytes")
+  status             String    @default("PENDING") // "PENDING" | "ACCEPTED" | "REJECTED" | "COMPLETED" | "CANCELLED"
+  rejectionReason    String?   @map("rejection_reason")
+  cancellationReason String?   @map("cancellation_reason")
+  cancelledById      String?   @map("cancelled_by_id")
+  decidedAt          DateTime? @map("decided_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  doctor          User            @relation("DoctorRequests", fields: [doctorId], references: [id], onDelete: Cascade)
+  instrumentalist User            @relation("InstrumentalistRequests", fields: [instrumentalistId], references: [id], onDelete: Cascade)
+  cancelledBy     User?           @relation("CancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  pdfDocument     AppointmentPdf?
+  review          Review?
+  notifications   Notification[]
+
+  @@index([instrumentalistId, status, startAt, endAt])
+  @@index([doctorId, status, startAt])
+  @@map("appointment_requests")
+}
+
+model AppointmentPdf {
+  id            String   @id @default(cuid())
+  appointmentId String   @unique @map("appointment_id")
+  data          Bytes
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  appointment AppointmentRequest @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@map("appointment_pdfs")
+}
+
+model Review {
+  id            String   @id @default(cuid())
+  appointmentId String   @unique @map("appointment_id")
+  doctorId      String   @map("doctor_id")
+  rating        Int      // 0 a 5
+  comment       String?
+  confirmedAt   DateTime @default(now()) @map("confirmed_at")
+
+  appointment AppointmentRequest @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  doctor      User               @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@map("reviews")
+}
+
+model Notification {
+  id            String    @id @default(cuid())
+  userId        String    @map("user_id")
+  appointmentId String?   @map("appointment_id")
+  type          String    // "NEW_REQUEST" | "ACCEPTED" | "REJECTED" | "CANCELLED" | "REVIEW_RECEIVED"
+  message       String
+  readAt        DateTime? @map("read_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment AppointmentRequest? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
